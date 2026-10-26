@@ -12,11 +12,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
-import { SEED_USERS } from '@/data/seedData';
-import { db } from '@/services/database';
 
 export default function LoginScreen() {
-  const { login, initAuth } = useAuthStore();
+  const { login } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -31,24 +29,17 @@ export default function LoginScreen() {
     setLoading(true);
 
     try {
-      const success = await login(email);
+      const success = await login(email.trim(), password);
       if (success) {
         router.replace('/(tabs)');
       } else {
-        setError('Invalid credentials or account suspended.');
+        setError('Invalid credentials or account not verified.');
       }
     } catch (e: any) {
-      setError(e.message || 'Login failed.');
+      setError(e.message || 'Login failed. Please check your credentials.');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickDemo = async (userEmail: string) => {
-    const targetUser = SEED_USERS.find((u) => u.email === userEmail) || SEED_USERS[0];
-    await db.setCurrentUser(targetUser);
-    await initAuth();
-    router.replace('/(tabs)');
   };
 
   return (
@@ -60,7 +51,7 @@ export default function LoginScreen() {
             <MaterialCommunityIcons name="school-outline" size={42} color="#2563EB" />
           </View>
           <Text style={styles.brandName}>Campus Marketplace</Text>
-          <Text style={styles.tagline}>Buy & sell with verified students on campus</Text>
+          <Text style={styles.tagline}>Buy & sell with verified students on your campus</Text>
         </View>
 
         {/* Login Form */}
@@ -71,7 +62,7 @@ export default function LoginScreen() {
 
           <Input
             label="College Email"
-            placeholder="e.g. alex.buyer@campus.edu"
+            placeholder="e.g. name@campus.edu or .ac.in"
             autoCapitalize="none"
             keyboardType="email-address"
             value={email}
@@ -103,38 +94,12 @@ export default function LoginScreen() {
           </View>
         </View>
 
-        {/* Quick Demo Access Bar */}
-        <View style={styles.demoSection}>
-          <Text style={styles.demoSectionTitle}>1-Click Demo Profiles (For Testing):</Text>
-          <View style={styles.demoGrid}>
-            <TouchableOpacity
-              onPress={() => handleQuickDemo('alex.buyer@campus.edu')}
-              style={styles.demoChip}>
-              <Text style={styles.demoRole}>Buyer</Text>
-              <Text style={styles.demoName}>Alex Sharma</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => handleQuickDemo('rohan.seller@campus.edu')}
-              style={styles.demoChip}>
-              <Text style={[styles.demoRole, { color: '#059669' }]}>Seller</Text>
-              <Text style={styles.demoName}>Rohan Verma</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => handleQuickDemo('priya.verifier@campus.edu')}
-              style={styles.demoChip}>
-              <Text style={[styles.demoRole, { color: '#7E22CE' }]}>Verifier</Text>
-              <Text style={styles.demoName}>Priya Iyer</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => handleQuickDemo('admin.moderator@campus.edu')}
-              style={styles.demoChip}>
-              <Text style={[styles.demoRole, { color: '#DC2626' }]}>Admin</Text>
-              <Text style={styles.demoName}>Campus Admin</Text>
-            </TouchableOpacity>
-          </View>
+        {/* Campus Security Notice */}
+        <View style={styles.securityNotice}>
+          <MaterialCommunityIcons name="shield-check-outline" size={20} color="#059669" />
+          <Text style={styles.securityText}>
+            Protected by Verified Campus Student ID & Encrypted Direct Payment Escrow.
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -222,44 +187,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#2563EB',
   },
-  demoSection: {
-    backgroundColor: '#FFFFFF',
+  securityNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
     borderRadius: 12,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#A7F3D0',
+    gap: 10,
   },
-  demoSectionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#6B7280',
-    marginBottom: 10,
-    textTransform: 'uppercase',
-  },
-  demoGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  demoChip: {
+  securityText: {
     flex: 1,
-    minWidth: '45%',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    padding: 10,
-  },
-  demoRole: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#2563EB',
-    textTransform: 'uppercase',
-  },
-  demoName: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#1F2937',
-    marginTop: 2,
+    fontSize: 12,
+    color: '#065F46',
+    fontWeight: '500',
+    lineHeight: 17,
   },
 });
+

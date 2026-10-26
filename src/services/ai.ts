@@ -73,10 +73,28 @@ export class MockAIService implements AIService {
     const listingQuality =
       input.description.length >= 30 && input.title.length >= 8 ? 'Complete' : 'Needs Details';
 
-    // Suspicious flag: check for banned/spam keywords
+    // Campus Security & Fraud screening
     const lowerContent = (input.title + ' ' + input.description).toLowerCase();
-    const spamWords = ['free gift', 'crypto', 'telegram', 'whatsapp only', 'urgent cash wire', 'lottery'];
-    const suspicious_flag = spamWords.some((word) => lowerContent.includes(word));
+    const prohibitedKeywords = [
+      'free gift',
+      'crypto',
+      'telegram',
+      'whatsapp only',
+      'urgent cash wire',
+      'lottery',
+      'exam leak',
+      'test paper leak',
+      'cheat device',
+      'proxy attendance',
+      'fake id',
+      'vape',
+      'alcohol',
+      'drugs',
+      'weapon',
+      'firearm',
+    ];
+    const matchedTerm = prohibitedKeywords.find((word) => lowerContent.includes(word));
+    const suspicious_flag = !!matchedTerm;
 
     return {
       id: `ai-${Date.now()}`,
@@ -86,10 +104,10 @@ export class MockAIService implements AIService {
       image_quality: imageQuality,
       listing_quality: listingQuality,
       suspicious_flag,
-      confidence_score: 0.94,
+      confidence_score: 0.96,
       remarks: suspicious_flag
-        ? 'Flagged: Contains suspicious promotional phrases.'
-        : `Verified: ${imageCount} high-resolution photos checked. Suggested campus price ₹${suggested.toLocaleString()} is ${priceStatus.toLowerCase()}.`,
+        ? `Security Flag: Item content contains prohibited campus term "${matchedTerm}". Must be reviewed by moderator.`
+        : `Verified: ${imageCount} clear photos verified. Suggested campus price ₹${suggested.toLocaleString()} is ${priceStatus.toLowerCase()}.`,
       created_at: new Date().toISOString(),
     };
   }

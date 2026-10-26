@@ -105,7 +105,7 @@ export interface Conversation {
   listing_image?: string;
   listing_price?: number;
   participant_ids: string[];
-  other_user: UserProfile;
+  other_user?: UserProfile;
   last_message?: string;
   last_message_time?: string;
   unread_count?: number;
@@ -238,4 +238,7 @@ export interface SearchFilters {
   max_price?: number;
   condition?: ProductCondition | 'all';
   sort_by?: 'newest' | 'price_low' | 'price_high' | 'popular';
+  page?: number;
+  limit?: number;
 }
+

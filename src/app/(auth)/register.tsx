@@ -43,7 +43,7 @@ export default function RegisterScreen() {
     // Store intent and navigate to OTP verification
     router.push({
       pathname: '/(auth)/otp',
-      params: { fullName, email, collegeName, phone },
+      params: { fullName, email, password, collegeName, phone },
     });
   };
 

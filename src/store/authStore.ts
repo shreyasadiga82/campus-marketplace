@@ -7,8 +7,8 @@ interface AuthState {
   isLoading: boolean;
   error: string | null;
   initAuth: () => Promise<void>;
-  login: (email: string) => Promise<boolean>;
-  register: (data: { fullName: string; email: string; collegeName: string; phone?: string }) => Promise<boolean>;
+  login: (email: string, password?: string) => Promise<boolean>;
+  register: (data: { fullName: string; email: string; password?: string; collegeName: string; phone?: string }) => Promise<boolean>;
   logout: () => Promise<void>;
   switchRole: (role: UserRole) => Promise<void>;
   updateProfile: (data: Partial<UserProfile>) => Promise<void>;
@@ -30,10 +30,10 @@ export const useAuthStore = create<AuthState>((set, _get) => ({
     }
   },
 
-  login: async (email: string) => {
+  login: async (email: string, password?: string) => {
     try {
       set({ isLoading: true, error: null });
-      const user = await db.loginUser(email);
+      const user = await db.loginUser(email, password);
       set({ user, isLoading: false });
       return true;
     } catch (e: any) {

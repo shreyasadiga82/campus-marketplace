@@ -3,8 +3,6 @@ import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
 import { UserRole } from '@/types/marketplace';
-import { SEED_USERS } from '@/data/seedData';
-import { db } from '@/services/database';
 
 interface RoleSwitcherModalProps {
   visible: boolean;
@@ -12,12 +10,12 @@ interface RoleSwitcherModalProps {
 }
 
 export const RoleSwitcherModal: React.FC<RoleSwitcherModalProps> = ({ visible, onClose }) => {
-  const { user, initAuth } = useAuthStore();
+  const { user, switchRole } = useAuthStore();
 
   const handleSelectRole = async (targetRole: UserRole) => {
-    const targetUser = SEED_USERS.find((u) => u.role === targetRole) || SEED_USERS[0];
-    await db.setCurrentUser(targetUser);
-    await initAuth();
+    if (user) {
+      await switchRole(targetRole);
+    }
     onClose();
   };
 

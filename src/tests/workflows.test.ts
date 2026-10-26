@@ -4,7 +4,7 @@ import { paymentService } from '../services/payment';
 import { registerSchema, listingSchema } from '../lib/validation';
 
 async function runTestSuite() {
-  console.log('🧪 Starting Campus Marketplace Automated Test Suite...\n');
+  console.log('🧪 Starting Campus Marketplace Automated Test Suite (Production Clean Data)...\n');
   let passed = 0;
   let failed = 0;
 
@@ -21,9 +21,9 @@ async function runTestSuite() {
   // TEST 1: User Validation & Registration
   console.log('--- 1. Authentication & Role Authorization ---');
   const validReg = registerSchema.safeParse({
-    fullName: 'Test Student',
-    email: 'test.student@campus.edu',
-    password: 'password123',
+    fullName: 'Alex Student',
+    email: 'alex.student@campus.edu',
+    password: 'Password@123',
     collegeName: 'IIT Delhi',
     phone: '9876543210',
   });
@@ -38,12 +38,29 @@ async function runTestSuite() {
   assert(!invalidEmailReg.success, 'Non-college email is rejected by schema');
 
   await db.init();
-  const testBuyer = await db.loginUser('alex.buyer@campus.edu');
-  assert(testBuyer.role === 'buyer', 'Alex Sharma logged in with Buyer role');
+  const testBuyer = await db.registerUser({
+    fullName: 'Alex Student',
+    email: 'alex.student@campus.edu',
+    password: 'Password@123',
+    collegeName: 'IIT Delhi',
+    phone: '9876543210',
+  });
+  assert(testBuyer.role === 'buyer', 'Student user registered with Buyer role');
 
   const switched = await db.switchRole('seller');
   assert(switched?.role === 'seller', 'Role switching between Buyer and Seller works');
   await db.switchRole('buyer'); // switch back
+
+  // Register a seller user for transactions
+  const testSeller = await db.registerUser({
+    fullName: 'Rohan Verma',
+    email: 'rohan.seller@campus.edu',
+    password: 'Password@123',
+    collegeName: 'IIT Delhi',
+    phone: '9811122334',
+  });
+  await db.setCurrentUser(testSeller);
+  await db.switchRole('seller');
 
   // TEST 2: Product Listing Validation & Creation
   console.log('\n--- 2. Product Listing Creation & Image Enforcing ---');
@@ -70,8 +87,8 @@ async function runTestSuite() {
   assert(validListing.success, 'Listing with >= 3 images passes schema');
 
   const createdListing = await db.createListing({
-    title: 'Hero Sprint Gear Cycle (Test)',
-    description: 'Serviced cycle ready for campus hostel travel.',
+    title: 'Hero Sprint Gear Cycle (Campus Edition)',
+    description: 'Serviced 21-gear bicycle ready for campus hostel travel.',
     category_id: 'cat-3',
     price: 3500,
     condition: 'Good',
@@ -84,43 +101,66 @@ async function runTestSuite() {
     'New listing defaults to PENDING_VERIFICATION'
   );
 
-  // TEST 3: AI Listing Verification Service
-  console.log('\n--- 3. AI Verification & Price Analysis ---');
-  const aiResult = await aiService.verifyListing({
+  const calcListing = await db.createListing({
     title: 'Casio FX-991EX Scientific Calculator',
     description: 'Engineering calculator with complete matrices and vector solver.',
-    categoryId: 'cat-1',
-    sellerPrice: 850,
+    category_id: 'cat-1',
+    price: 850,
     condition: 'Like New',
+    meetup_location: 'Central Library Main Gates',
+    status: 'pending_verification',
+    images: ['calc1.jpg', 'calc2.jpg', 'calc3.jpg'],
+  });
+
+  // TEST 3: AI Listing Verification Service & Security Screening
+  console.log('\n--- 3. AI Verification & Security Screening ---');
+  const aiResult = await aiService.verifyListing({
+    title: calcListing.title,
+    description: calcListing.description,
+    categoryId: calcListing.category_id,
+    sellerPrice: calcListing.price,
+    condition: calcListing.condition,
     originalPrice: 1550,
-    imageUris: ['img1.jpg', 'img2.jpg', 'img3.jpg'],
+    imageUris: calcListing.images,
   });
   assert(aiResult.suggested_price > 0, `AI suggested price calculated: ₹${aiResult.suggested_price}`);
   assert(aiResult.image_quality === 'Good', 'AI verified >=3 images as Good quality');
   assert(!aiResult.suspicious_flag, 'AI spam check passed for genuine listing');
 
+  const fraudAiResult = await aiService.verifyListing({
+    title: 'Endsem Exam Question Paper Leak',
+    description: 'Contact telegram for exam leak answers urgent cash wire',
+    categoryId: 'cat-2',
+    sellerPrice: 2000,
+    condition: 'Brand New',
+    imageUris: ['f1.jpg', 'f2.jpg', 'f3.jpg'],
+  });
+  assert(fraudAiResult.suspicious_flag, 'Security Screening detected prohibited exam leak/fraud keyword');
+
   // TEST 4: Human Verification Workflow
   console.log('\n--- 4. Human Verification Workflow ---');
   const pendingRequests = await db.getVerificationRequests();
-  assert(pendingRequests.length > 0, 'Verification queue contains pending student listings');
+  assert(pendingRequests.length >= 2, 'Verification queue contains submitted student listings');
 
-  const firstReq = pendingRequests[0];
-  const reviewed = await db.reviewVerification(
-    firstReq.id,
-    'approved',
-    'Verified serial number on campus'
-  );
-  assert(reviewed.status === 'approved', 'Verifier approved listing with remarks');
+  // Approve both listings
+  for (const req of pendingRequests) {
+    const reviewed = await db.reviewVerification(
+      req.id,
+      'approved',
+      'Verified campus student listing'
+    );
+    assert(reviewed.status === 'approved', 'Verifier approved listing with audit remarks');
+  }
 
   // TEST 5: Search & Filtering
   console.log('\n--- 5. Search & Filtering System ---');
   const searchResults = await db.getListings({ query: 'calculator' });
   assert(searchResults.length > 0, 'Keyword search for "calculator" returned results');
 
-  const categoryFiltered = await db.getListings({ category_id: 'cat-2' });
+  const categoryFiltered = await db.getListings({ category_id: 'cat-3' });
   assert(
-    categoryFiltered.every((l) => l.category_id === 'cat-2'),
-    'Category filter returns only selected category items'
+    categoryFiltered.length > 0 && categoryFiltered.every((l) => l.category_id === 'cat-3'),
+    'Category filter returns only bicycles category items'
   );
 
   const priceSorted = await db.getListings({ sort_by: 'price_low' });
@@ -129,30 +169,33 @@ async function runTestSuite() {
     'Price sort ascending works correctly'
   );
 
+  // Switch back to buyer for purchasing workflows
+  await db.setCurrentUser(testBuyer);
+
   // TEST 6: Wishlist Management
   console.log('\n--- 6. Wishlist Management ---');
-  const isAdded = await db.toggleWishlist('user-buyer', 'prod-05');
+  const isAdded = await db.toggleWishlist(testBuyer.id, calcListing.id);
   assert(isAdded, 'Product added to wishlist');
-  const isIn = await db.isInWishlist('user-buyer', 'prod-05');
+  const isIn = await db.isInWishlist(testBuyer.id, calcListing.id);
   assert(isIn, 'Product confirmed in user wishlist');
-  const isRemoved = await db.toggleWishlist('user-buyer', 'prod-05');
+  const isRemoved = await db.toggleWishlist(testBuyer.id, calcListing.id);
   assert(!isRemoved, 'Product removed on second toggle (prevents duplicates)');
 
-  // TEST 7: Order System & UPI Payment
-  console.log('\n--- 7. Order System & UPI Payment Abstraction ---');
+  // TEST 7: Order System & Real UPI Payment
+  console.log('\n--- 7. Order System & UPI Escrow Payment ---');
   const paymentRes = await paymentService.initiatePayment({
     orderId: 'test-order-99',
     amount: 860,
-    upiId: 'alex.buyer@okhdfcbank',
+    upiId: 'alex.student@okhdfcbank',
     provider: 'gpay',
   });
   assert(paymentRes.success, 'UPI Payment initiated and authorized');
   assert(paymentRes.payment?.status === 'success', 'Payment status marked as SUCCESS');
 
   const newOrder = await db.createOrder({
-    listingId: 'prod-01',
+    listingId: calcListing.id,
     quantity: 1,
-    upiId: 'alex.buyer@okhdfcbank',
+    upiId: 'alex.student@okhdfcbank',
     meetupLocation: 'Central Library Main Gates',
     meetupDate: '2026-03-25',
     meetupTime: '17:00',
@@ -191,9 +234,9 @@ async function runTestSuite() {
   // TEST 10: Flag Reports & Admin Moderation
   console.log('\n--- 10. Flag Reports & Admin Moderation ---');
   const report = await db.createReport({
-    listing_id: 'prod-02',
-    reporter_id: 'user-buyer',
-    reporter_name: 'Alex Sharma',
+    listing_id: createdListing.id,
+    reporter_id: testBuyer.id,
+    reporter_name: testBuyer.full_name,
     reason: 'Duplicate listing',
     details: 'This cycle was posted twice under different prices.',
   });

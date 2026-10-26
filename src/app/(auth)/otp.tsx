@@ -17,12 +17,13 @@ export default function OtpVerificationScreen() {
   const params = useLocalSearchParams<{
     fullName: string;
     email: string;
+    password?: string;
     collegeName: string;
     phone: string;
   }>();
 
   const { register } = useAuthStore();
-  const [otp, setOtp] = useState('123456'); // Pre-filled default demo OTP
+  const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -35,10 +36,11 @@ export default function OtpVerificationScreen() {
     setLoading(true);
 
     try {
-      // Complete user registration
+      // Complete student registration
       const success = await register({
         fullName: params.fullName || 'Student User',
         email: params.email || 'student@campus.edu',
+        password: params.password,
         collegeName: params.collegeName || 'Campus University',
         phone: params.phone,
       });
@@ -81,13 +83,13 @@ export default function OtpVerificationScreen() {
 
           <Input
             label="6-Digit Verification Code"
-            placeholder="123456"
+            placeholder="• • • • • •"
             keyboardType="number-pad"
             maxLength={6}
             value={otp}
             onChangeText={setOtp}
             style={styles.otpInput}
-            helperText="Demo code 123456 prefilled for testing convenience"
+            helperText="Enter the 6-digit verification code sent to your campus email"
           />
 
           <Button

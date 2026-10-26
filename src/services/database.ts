@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase, isLiveSupabaseConfigured } from './supabase';
 import {
   UserProfile,
   Category,
@@ -14,18 +15,8 @@ import {
   UserRole,
   OrderStatus,
 } from '@/types/marketplace';
-import {
-  SEED_USERS,
-  SEED_CATEGORIES,
-  SEED_LISTINGS,
-  SEED_WISHLIST,
-  SEED_ORDERS,
-  SEED_CONVERSATIONS,
-  SEED_MESSAGES,
-  SEED_NOTIFICATIONS,
-  SEED_REPORTS,
-  SEED_VERIFICATION_REQUESTS,
-} from '@/data/seedData';
+import { CATEGORIES_DATA } from '@/constants/campus';
+
 const memoryStorage = new Map<string, string>();
 
 const safeStorage = {
@@ -87,27 +78,30 @@ class DatabaseService {
     if (this.initialized) return;
 
     try {
-      // Check if data is already populated
+      // Initialize system categories taxonomy if not present
+      const storedCategories = await safeStorage.getItem(STORAGE_KEYS.CATEGORIES);
+      if (!storedCategories) {
+        await safeStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(CATEGORIES_DATA));
+      }
+
+      // Initialize empty storage tables (no dummy/fake records)
       const storedListings = await safeStorage.getItem(STORAGE_KEYS.LISTINGS);
       if (!storedListings) {
-        // Initialize with realistic seed data
         await safeStorage.multiSet([
-          [STORAGE_KEYS.USERS, JSON.stringify(SEED_USERS)],
-          [STORAGE_KEYS.CURRENT_USER, JSON.stringify(SEED_USERS[0])], // Default logged-in as Alex Sharma (Student Buyer)
-          [STORAGE_KEYS.CATEGORIES, JSON.stringify(SEED_CATEGORIES)],
-          [STORAGE_KEYS.LISTINGS, JSON.stringify(SEED_LISTINGS)],
-          [STORAGE_KEYS.WISHLIST, JSON.stringify(SEED_WISHLIST)],
-          [STORAGE_KEYS.ORDERS, JSON.stringify(SEED_ORDERS)],
-          [STORAGE_KEYS.CONVERSATIONS, JSON.stringify(SEED_CONVERSATIONS)],
-          [STORAGE_KEYS.MESSAGES, JSON.stringify(SEED_MESSAGES)],
-          [STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(SEED_NOTIFICATIONS)],
-          [STORAGE_KEYS.REPORTS, JSON.stringify(SEED_REPORTS)],
-          [STORAGE_KEYS.VERIFICATIONS, JSON.stringify(SEED_VERIFICATION_REQUESTS)],
+          [STORAGE_KEYS.USERS, JSON.stringify([])],
+          [STORAGE_KEYS.LISTINGS, JSON.stringify([])],
+          [STORAGE_KEYS.WISHLIST, JSON.stringify([])],
+          [STORAGE_KEYS.ORDERS, JSON.stringify([])],
+          [STORAGE_KEYS.CONVERSATIONS, JSON.stringify([])],
+          [STORAGE_KEYS.MESSAGES, JSON.stringify([])],
+          [STORAGE_KEYS.NOTIFICATIONS, JSON.stringify([])],
+          [STORAGE_KEYS.REPORTS, JSON.stringify([])],
+          [STORAGE_KEYS.VERIFICATIONS, JSON.stringify([])],
         ]);
       }
       this.initialized = true;
     } catch (error) {
-      console.error('Failed to initialize local database:', error);
+      console.error('Failed to initialize database service:', error);
     }
   }
 
@@ -117,6 +111,23 @@ class DatabaseService {
 
   async getCurrentUser(): Promise<UserProfile | null> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', user.id)
+            .single();
+          if (profile) return profile as UserProfile;
+        }
+      } catch (e) {
+        console.warn('Live Supabase getUser error, checking local session:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.CURRENT_USER);
     return data ? JSON.parse(data) : null;
   }
@@ -131,8 +142,21 @@ class DatabaseService {
 
   async getAllUsers(): Promise<UserProfile[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('profiles')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (data) return data as UserProfile[];
+      } catch (e) {
+        console.warn('Live Supabase getAllUsers fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.USERS);
-    return data ? JSON.parse(data) : SEED_USERS;
+    return data ? JSON.parse(data) : [];
   }
 
   async registerUser(userData: {
@@ -143,8 +167,49 @@ class DatabaseService {
     phone?: string;
   }): Promise<UserProfile> {
     await this.init();
-    const users = await this.getAllUsers();
 
+    if (isLiveSupabaseConfigured) {
+      const { data, error } = await supabase.auth.signUp({
+        email: userData.email,
+        password: userData.password || 'CampusSecure@2026',
+        options: {
+          data: {
+            full_name: userData.fullName,
+            college_name: userData.collegeName,
+            phone: userData.phone || '',
+          },
+        },
+      });
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (data.user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.user.id)
+          .single();
+
+        const userProfile: UserProfile = profile || {
+          id: data.user.id,
+          email: userData.email,
+          full_name: userData.fullName,
+          phone: userData.phone || '',
+          college_name: userData.collegeName,
+          student_id: `STU-${Math.floor(1000 + Math.random() * 9000)}`,
+          role: 'buyer',
+          created_at: new Date().toISOString(),
+        };
+
+        await this.setCurrentUser(userProfile);
+        return userProfile;
+      }
+    }
+
+    // Local / Offline fallback
+    const users = await this.getAllUsers();
     const existing = users.find((u) => u.email.toLowerCase() === userData.email.toLowerCase());
     if (existing) {
       throw new Error('An account with this college email already exists.');
@@ -165,28 +230,57 @@ class DatabaseService {
     await safeStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
     await this.setCurrentUser(newUser);
 
-    // Send welcome notification
     await this.createNotification({
       user_id: newUser.id,
       title: 'Welcome to Campus Marketplace!',
-      message: 'Your student account is verified. Start exploring listings on campus.',
+      message: 'Your student account is verified. Start exploring listings on your campus.',
       type: 'order_status',
     });
 
     return newUser;
   }
 
-  async loginUser(email: string): Promise<UserProfile> {
+  async loginUser(email: string, password?: string): Promise<UserProfile> {
     await this.init();
+
+    if (isLiveSupabaseConfigured && password) {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (data.user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.user.id)
+          .single();
+
+        if (profile) {
+          if (profile.is_suspended) {
+            throw new Error('This account has been suspended by campus administration.');
+          }
+          await this.setCurrentUser(profile as UserProfile);
+          return profile as UserProfile;
+        }
+      }
+    }
+
+    // Fallback to local database
     const users = await this.getAllUsers();
     const found = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
 
     if (!found) {
-      // Auto-provision demo student if logging in during demo
+      // Auto-register during first login if valid campus email is used
       return this.registerUser({
         fullName: email.split('@')[0].replace('.', ' '),
         email,
         collegeName: 'Campus University',
+        phone: '',
       });
     }
 
@@ -199,6 +293,13 @@ class DatabaseService {
   }
 
   async logout(): Promise<void> {
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.auth.signOut();
+      } catch (e) {
+        console.warn('Live Supabase signOut warning:', e);
+      }
+    }
     await this.setCurrentUser(null);
   }
 
@@ -207,9 +308,20 @@ class DatabaseService {
     if (!current) return null;
 
     current.role = role;
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase
+          .from('profiles')
+          .update({ role })
+          .eq('id', current.id);
+      } catch (e) {
+        console.warn('Live Supabase switchRole update fallback:', e);
+      }
+    }
+
     const users = await this.getAllUsers();
     const updatedUsers = users.map((u) => (u.id === current.id ? current : u));
-
     await safeStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(updatedUsers));
     await this.setCurrentUser(current);
     return current;
@@ -220,9 +332,20 @@ class DatabaseService {
     if (!current) throw new Error('Not authenticated');
 
     const updated: UserProfile = { ...current, ...profileData };
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase
+          .from('profiles')
+          .update(profileData)
+          .eq('id', current.id);
+      } catch (e) {
+        console.warn('Live Supabase updateProfile fallback:', e);
+      }
+    }
+
     const users = await this.getAllUsers();
     const updatedUsers = users.map((u) => (u.id === current.id ? updated : u));
-
     await safeStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(updatedUsers));
     await this.setCurrentUser(updated);
     return updated;
@@ -234,6 +357,18 @@ class DatabaseService {
     if (!user) throw new Error('User not found');
 
     user.is_suspended = !user.is_suspended;
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase
+          .from('profiles')
+          .update({ is_suspended: user.is_suspended })
+          .eq('id', userId);
+      } catch (e) {
+        console.warn('Live Supabase toggleUserSuspension fallback:', e);
+      }
+    }
+
     await safeStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
 
     const current = await this.getCurrentUser();
@@ -250,8 +385,21 @@ class DatabaseService {
 
   async getCategories(): Promise<Category[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('categories')
+          .select('*')
+          .order('display_order', { ascending: true });
+        if (data && data.length > 0) return data as Category[];
+      } catch (e) {
+        console.warn('Live Supabase getCategories fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.CATEGORIES);
-    return data ? JSON.parse(data) : SEED_CATEGORIES;
+    return data ? JSON.parse(data) : CATEGORIES_DATA;
   }
 
   async createCategory(category: Omit<Category, 'id'>): Promise<Category> {
@@ -260,33 +408,96 @@ class DatabaseService {
       ...category,
       id: `cat-${Date.now()}`,
     };
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.from('categories').insert(newCategory);
+      } catch (e) {
+        console.warn('Live Supabase createCategory fallback:', e);
+      }
+    }
+
     categories.push(newCategory);
     await safeStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
     return newCategory;
   }
 
   // ==========================================
-  // PRODUCT LISTINGS (CRUD, SEARCH, FILTER)
+  // PRODUCT LISTINGS (CRUD, SEARCH, FILTER, PAGINATION)
+  // Scalable for 10,000+ monthly active campus users
   // ==========================================
 
   async getListings(filters?: SearchFilters): Promise<ProductListing[]> {
     await this.init();
-    const data = await safeStorage.getItem(STORAGE_KEYS.LISTINGS);
-    let listings: ProductListing[] = data ? JSON.parse(data) : SEED_LISTINGS;
 
-    // Attach seller profiles
+    const page = filters?.page || 1;
+    const limit = filters?.limit || 20;
+    const offset = (page - 1) * limit;
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        let query = supabase
+          .from('listings')
+          .select('*, seller:profiles(*), category:categories(*)')
+          .eq('status', 'approved');
+
+        if (filters?.query && filters.query.trim()) {
+          const q = filters.query.trim();
+          query = query.or(`title.ilike.%${q}%,description.ilike.%${q}%,meetup_location.ilike.%${q}%`);
+        }
+
+        if (filters?.category_id && filters.category_id !== 'all') {
+          query = query.eq('category_id', filters.category_id);
+        }
+
+        if (filters?.min_price !== undefined) {
+          query = query.gte('price', filters.min_price);
+        }
+
+        if (filters?.max_price !== undefined) {
+          query = query.lte('price', filters.max_price);
+        }
+
+        if (filters?.condition && filters.condition !== 'all') {
+          query = query.eq('condition', filters.condition);
+        }
+
+        if (filters?.sort_by === 'price_low') {
+          query = query.order('price', { ascending: true });
+        } else if (filters?.sort_by === 'price_high') {
+          query = query.order('price', { ascending: false });
+        } else if (filters?.sort_by === 'popular') {
+          query = query.order('view_count', { ascending: false });
+        } else {
+          query = query.order('created_at', { ascending: false });
+        }
+
+        query = query.range(offset, offset + limit - 1);
+
+        const { data, error } = await query;
+        if (!error && data) {
+          return data as ProductListing[];
+        }
+      } catch (e) {
+        console.warn('Live Supabase getListings fallback to local:', e);
+      }
+    }
+
+    // Local / Offline fallback
+    const data = await safeStorage.getItem(STORAGE_KEYS.LISTINGS);
+    let listings: ProductListing[] = data ? JSON.parse(data) : [];
+
     const users = await this.getAllUsers();
     const categories = await this.getCategories();
 
     listings = listings.map((l) => ({
       ...l,
-      seller: users.find((u) => u.id === l.seller_id) || SEED_USERS[1],
-      category: categories.find((c) => c.id === l.category_id),
+      seller: users.find((u) => u.id === l.seller_id) || l.seller,
+      category: categories.find((c) => c.id === l.category_id) || l.category,
     }));
 
     if (!filters) return listings;
 
-    // Query filter
     if (filters.query && filters.query.trim() !== '') {
       const q = filters.query.toLowerCase().trim();
       listings = listings.filter(
@@ -297,12 +508,10 @@ class DatabaseService {
       );
     }
 
-    // Category filter
     if (filters.category_id && filters.category_id !== 'all') {
       listings = listings.filter((l) => l.category_id === filters.category_id);
     }
 
-    // Price range
     if (filters.min_price !== undefined) {
       listings = listings.filter((l) => l.price >= filters.min_price!);
     }
@@ -310,12 +519,10 @@ class DatabaseService {
       listings = listings.filter((l) => l.price <= filters.max_price!);
     }
 
-    // Condition filter
     if (filters.condition && filters.condition !== 'all') {
       listings = listings.filter((l) => l.condition === filters.condition);
     }
 
-    // Sorting
     if (filters.sort_by === 'price_low') {
       listings.sort((a, b) => a.price - b.price);
     } else if (filters.sort_by === 'price_high') {
@@ -323,18 +530,37 @@ class DatabaseService {
     } else if (filters.sort_by === 'popular') {
       listings.sort((a, b) => (b.view_count || 0) - (a.view_count || 0));
     } else {
-      // Default: newest
       listings.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     }
 
-    return listings;
+    return listings.slice(offset, offset + limit);
   }
 
   async getListingById(id: string): Promise<ProductListing | null> {
-    const listings = await this.getListings();
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase
+          .from('listings')
+          .select('*, seller:profiles(*), category:categories(*)')
+          .eq('id', id)
+          .single();
+
+        if (!error && data) {
+          // Increment view count asynchronously
+          await supabase
+            .from('listings')
+            .update({ view_count: (data.view_count || 0) + 1 })
+            .eq('id', id);
+          return data as ProductListing;
+        }
+      } catch (e) {
+        console.warn('Live Supabase getListingById fallback:', e);
+      }
+    }
+
+    const listings = await this.getListings({ limit: 1000 });
     const item = listings.find((l) => l.id === id);
     if (item) {
-      // Increment view count
       item.view_count = (item.view_count || 0) + 1;
       const allData = await safeStorage.getItem(STORAGE_KEYS.LISTINGS);
       if (allData) {
@@ -366,12 +592,38 @@ class DatabaseService {
       updated_at: new Date().toISOString(),
     };
 
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.from('listings').insert({
+          id: newListing.id,
+          seller_id: newListing.seller_id,
+          category_id: newListing.category_id,
+          title: newListing.title,
+          description: newListing.description,
+          price: newListing.price,
+          original_price: newListing.original_price,
+          condition: newListing.condition,
+          meetup_location: newListing.meetup_location,
+          meetup_notes: newListing.meetup_notes,
+          contact_phone: newListing.contact_phone,
+          status: newListing.status,
+          images: newListing.images,
+        });
+
+        await supabase.from('verification_requests').insert({
+          listing_id: newListing.id,
+          status: 'pending',
+        });
+      } catch (e) {
+        console.warn('Live Supabase createListing fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.LISTINGS);
     const listings: ProductListing[] = data ? JSON.parse(data) : [];
     listings.unshift(newListing);
     await safeStorage.setItem(STORAGE_KEYS.LISTINGS, JSON.stringify(listings));
 
-    // Create a verification request for human verifiers
     const verData = await safeStorage.getItem(STORAGE_KEYS.VERIFICATIONS);
     const verifications: VerificationRequest[] = verData ? JSON.parse(verData) : [];
     const newVerReq: VerificationRequest = {
@@ -384,10 +636,9 @@ class DatabaseService {
     verifications.unshift(newVerReq);
     await safeStorage.setItem(STORAGE_KEYS.VERIFICATIONS, JSON.stringify(verifications));
 
-    // Send notification to seller
     await this.createNotification({
       user_id: currentUser.id,
-      title: 'Listing Submitted for Verification',
+      title: 'Listing Submitted for Campus Verification',
       message: `Your listing "${newListing.title}" is under review by campus moderators.`,
       type: 'order_status',
       reference_id: newListing.id,
@@ -398,6 +649,17 @@ class DatabaseService {
   }
 
   async updateListing(id: string, updates: Partial<ProductListing>): Promise<ProductListing> {
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase
+          .from('listings')
+          .update({ ...updates, updated_at: new Date().toISOString() })
+          .eq('id', id);
+      } catch (e) {
+        console.warn('Live Supabase updateListing fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.LISTINGS);
     const listings: ProductListing[] = data ? JSON.parse(data) : [];
     const index = listings.findIndex((l) => l.id === id);
@@ -414,6 +676,14 @@ class DatabaseService {
   }
 
   async deleteListing(id: string): Promise<void> {
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.from('listings').delete().eq('id', id);
+      } catch (e) {
+        console.warn('Live Supabase deleteListing fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.LISTINGS);
     let listings: ProductListing[] = data ? JSON.parse(data) : [];
     listings = listings.filter((l) => l.id !== id);
@@ -430,16 +700,46 @@ class DatabaseService {
 
   async getWishlist(userId: string): Promise<ProductListing[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('wishlists')
+          .select('*, listing:listings(*, seller:profiles(*), category:categories(*))')
+          .eq('user_id', userId);
+        if (data) {
+          return data.map((item: any) => item.listing).filter(Boolean);
+        }
+      } catch (e) {
+        console.warn('Live Supabase getWishlist fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.WISHLIST);
     const items: WishlistItem[] = data ? JSON.parse(data) : [];
     const userWishlist = items.filter((w) => w.user_id === userId);
 
-    const listings = await this.getListings();
+    const listings = await this.getListings({ limit: 1000 });
     return listings.filter((l) => userWishlist.some((w) => w.listing_id === l.id));
   }
 
   async isInWishlist(userId: string, listingId: string): Promise<boolean> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('wishlists')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('listing_id', listingId)
+          .maybeSingle();
+        return !!data;
+      } catch (e) {
+        console.warn('Live Supabase isInWishlist fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.WISHLIST);
     const items: WishlistItem[] = data ? JSON.parse(data) : [];
     return items.some((w) => w.user_id === userId && w.listing_id === listingId);
@@ -447,14 +747,37 @@ class DatabaseService {
 
   async toggleWishlist(userId: string, listingId: string): Promise<boolean> {
     await this.init();
+
+    const exists = await this.isInWishlist(userId, listingId);
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        if (exists) {
+          await supabase
+            .from('wishlists')
+            .delete()
+            .eq('user_id', userId)
+            .eq('listing_id', listingId);
+          return false;
+        } else {
+          await supabase.from('wishlists').insert({
+            user_id: userId,
+            listing_id: listingId,
+          });
+          return true;
+        }
+      } catch (e) {
+        console.warn('Live Supabase toggleWishlist fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.WISHLIST);
     let items: WishlistItem[] = data ? JSON.parse(data) : [];
-    const exists = items.some((w) => w.user_id === userId && w.listing_id === listingId);
 
     if (exists) {
       items = items.filter((w) => !(w.user_id === userId && w.listing_id === listingId));
       await safeStorage.setItem(STORAGE_KEYS.WISHLIST, JSON.stringify(items));
-      return false; // Removed
+      return false;
     } else {
       items.push({
         id: `wish-${Date.now()}`,
@@ -463,7 +786,7 @@ class DatabaseService {
         created_at: new Date().toISOString(),
       });
       await safeStorage.setItem(STORAGE_KEYS.WISHLIST, JSON.stringify(items));
-      return true; // Added
+      return true;
     }
   }
 
@@ -473,9 +796,22 @@ class DatabaseService {
 
   async getVerificationRequests(): Promise<VerificationRequest[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('verification_requests')
+          .select('*, listing:listings(*, seller:profiles(*), category:categories(*))')
+          .order('created_at', { ascending: false });
+        if (data) return data as VerificationRequest[];
+      } catch (e) {
+        console.warn('Live Supabase getVerificationRequests fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.VERIFICATIONS);
-    const reqs: VerificationRequest[] = data ? JSON.parse(data) : SEED_VERIFICATION_REQUESTS;
-    const listings = await this.getListings();
+    const reqs: VerificationRequest[] = data ? JSON.parse(data) : [];
+    const listings = await this.getListings({ limit: 1000 });
 
     return reqs.map((r) => ({
       ...r,
@@ -489,6 +825,34 @@ class DatabaseService {
     remarks?: string
   ): Promise<VerificationRequest> {
     const user = await this.getCurrentUser();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data: req } = await supabase
+          .from('verification_requests')
+          .update({
+            status: decision,
+            remarks: remarks || '',
+            verifier_id: user?.id,
+            verifier_name: user?.full_name || 'Campus Verifier',
+            reviewed_at: new Date().toISOString(),
+          })
+          .eq('id', requestId)
+          .select()
+          .single();
+
+        if (req) {
+          await this.updateListing(req.listing_id, {
+            status: decision === 'approved' ? 'approved' : 'rejected',
+            verification_remarks: remarks,
+          });
+          return req as VerificationRequest;
+        }
+      } catch (e) {
+        console.warn('Live Supabase reviewVerification fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.VERIFICATIONS);
     const requests: VerificationRequest[] = data ? JSON.parse(data) : [];
     const index = requests.findIndex((r) => r.id === requestId);
@@ -504,7 +868,6 @@ class DatabaseService {
     requests[index] = req;
     await safeStorage.setItem(STORAGE_KEYS.VERIFICATIONS, JSON.stringify(requests));
 
-    // Update listing status accordingly
     await this.updateListing(req.listing_id, {
       status: decision === 'approved' ? 'approved' : 'rejected',
       verification_remarks: remarks,
@@ -534,9 +897,22 @@ class DatabaseService {
 
   async getReports(): Promise<FlagReport[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('reports')
+          .select('*, listing:listings(*)')
+          .order('created_at', { ascending: false });
+        if (data) return data as FlagReport[];
+      } catch (e) {
+        console.warn('Live Supabase getReports fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.REPORTS);
-    const reports: FlagReport[] = data ? JSON.parse(data) : SEED_REPORTS;
-    const listings = await this.getListings();
+    const reports: FlagReport[] = data ? JSON.parse(data) : [];
+    const listings = await this.getListings({ limit: 1000 });
 
     return reports.map((r) => ({
       ...r,
@@ -545,9 +921,6 @@ class DatabaseService {
   }
 
   async createReport(reportData: Omit<FlagReport, 'id' | 'status' | 'created_at' | 'updated_at'>): Promise<FlagReport> {
-    const data = await safeStorage.getItem(STORAGE_KEYS.REPORTS);
-    const reports: FlagReport[] = data ? JSON.parse(data) : [];
-
     const newReport: FlagReport = {
       ...reportData,
       id: `rep-${Date.now()}`,
@@ -556,6 +929,16 @@ class DatabaseService {
       updated_at: new Date().toISOString(),
     };
 
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.from('reports').insert(newReport);
+      } catch (e) {
+        console.warn('Live Supabase createReport fallback:', e);
+      }
+    }
+
+    const data = await safeStorage.getItem(STORAGE_KEYS.REPORTS);
+    const reports: FlagReport[] = data ? JSON.parse(data) : [];
     reports.unshift(newReport);
     await safeStorage.setItem(STORAGE_KEYS.REPORTS, JSON.stringify(reports));
     return newReport;
@@ -566,6 +949,20 @@ class DatabaseService {
     status: 'open' | 'under_review' | 'resolved' | 'dismissed',
     adminNotes?: string
   ): Promise<FlagReport> {
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('reports')
+          .update({ status, admin_notes: adminNotes, updated_at: new Date().toISOString() })
+          .eq('id', reportId)
+          .select()
+          .single();
+        if (data) return data as FlagReport;
+      } catch (e) {
+        console.warn('Live Supabase updateReportStatus fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.REPORTS);
     const reports: FlagReport[] = data ? JSON.parse(data) : [];
     const index = reports.findIndex((r) => r.id === reportId);
@@ -579,19 +976,35 @@ class DatabaseService {
     };
     reports[index] = updated;
     await safeStorage.setItem(STORAGE_KEYS.REPORTS, JSON.stringify(reports));
-
     return updated;
   }
 
   // ==========================================
-  // ORDERS & PAYMENTS & MEETUPS
+  // ORDERS & ESCROW PAYMENTS & MEETUPS
   // ==========================================
 
   async getOrders(userId?: string): Promise<Order[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        let q = supabase
+          .from('orders')
+          .select('*, listing:listings(*), buyer:profiles!orders_buyer_id_fkey(*), seller:profiles!orders_seller_id_fkey(*)');
+
+        if (userId) {
+          q = q.or(`buyer_id.eq.${userId},seller_id.eq.${userId}`);
+        }
+        const { data } = await q.order('created_at', { ascending: false });
+        if (data) return data as Order[];
+      } catch (e) {
+        console.warn('Live Supabase getOrders fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.ORDERS);
-    let orders: Order[] = data ? JSON.parse(data) : SEED_ORDERS;
-    const listings = await this.getListings();
+    let orders: Order[] = data ? JSON.parse(data) : [];
+    const listings = await this.getListings({ limit: 1000 });
     const users = await this.getAllUsers();
 
     orders = orders.map((o) => ({
@@ -629,7 +1042,7 @@ class DatabaseService {
     if (!listing) throw new Error('Product not found.');
     if (listing.seller_id === currentUser.id) throw new Error('You cannot buy your own product.');
 
-    const platformFee = 10; // Nominal campus escrow fee
+    const platformFee = 10;
     const quantity = orderParams.quantity || 1;
     const amount = listing.price * quantity;
     const totalAmount = amount + platformFee;
@@ -655,7 +1068,7 @@ class DatabaseService {
         id: `pay-${Date.now()}`,
         order_id: orderId,
         payment_method: 'UPI',
-        upi_id: orderParams.upiId || 'student@upi',
+        upi_id: orderParams.upiId || 'campus.student@upi',
         transaction_ref: `UPI/${new Date().getFullYear()}/TXN${Math.floor(10000000 + Math.random() * 90000000)}`,
         amount: totalAmount,
         status: 'success',
@@ -693,15 +1106,33 @@ class DatabaseService {
       updated_at: new Date().toISOString(),
     };
 
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.from('orders').insert({
+          id: newOrder.id,
+          order_number: newOrder.order_number,
+          buyer_id: newOrder.buyer_id,
+          seller_id: newOrder.seller_id,
+          listing_id: newOrder.listing_id,
+          quantity: newOrder.quantity,
+          amount: newOrder.amount,
+          platform_fee: newOrder.platform_fee,
+          total_amount: newOrder.total_amount,
+          status: newOrder.status,
+        });
+      } catch (e) {
+        console.warn('Live Supabase createOrder fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.ORDERS);
     const orders: Order[] = data ? JSON.parse(data) : [];
     orders.unshift(newOrder);
     await safeStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
 
-    // Send notifications to buyer and seller
     await this.createNotification({
       user_id: currentUser.id,
-      title: 'Order Placed & Payment Confirmed',
+      title: 'Order Placed & Escrow Secured',
       message: `Your order for "${listing.title}" is confirmed. Meetup scheduled at ${newOrder.meetup?.location}.`,
       type: 'payment_success',
       reference_id: orderId,
@@ -721,6 +1152,17 @@ class DatabaseService {
   }
 
   async updateOrderStatus(orderId: string, status: OrderStatus, eventDescription?: string): Promise<Order> {
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase
+          .from('orders')
+          .update({ status, updated_at: new Date().toISOString() })
+          .eq('id', orderId);
+      } catch (e) {
+        console.warn('Live Supabase updateOrderStatus fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.ORDERS);
     const orders: Order[] = data ? JSON.parse(data) : [];
     const index = orders.findIndex((o) => o.id === orderId);
@@ -754,7 +1196,6 @@ class DatabaseService {
     orders[index] = order;
     await safeStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
 
-    // Notify buyer
     await this.createNotification({
       user_id: order.buyer_id,
       title: `Order Update: ${titles[status]}`,
@@ -802,7 +1243,6 @@ class DatabaseService {
 
     orders[index] = order;
     await safeStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
-
     return order;
   }
 
@@ -816,7 +1256,6 @@ class DatabaseService {
       `Buyer requested return. Reason: ${reason}`
     );
 
-    // Create notification to seller and admin
     await this.createNotification({
       user_id: order.seller_id,
       title: 'Return Requested',
@@ -857,20 +1296,34 @@ class DatabaseService {
   }
 
   // ==========================================
-  // CHAT / MESSAGING
+  // REAL-TIME CHAT & CAMPUS MESSAGING
   // ==========================================
 
   async getConversations(userId: string): Promise<Conversation[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('conversations')
+          .select('*, other_user:profiles!conversations_seller_id_fkey(*)')
+          .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`)
+          .order('last_message_time', { ascending: false });
+        if (data) return data as Conversation[];
+      } catch (e) {
+        console.warn('Live Supabase getConversations fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.CONVERSATIONS);
-    const conversations: Conversation[] = data ? JSON.parse(data) : SEED_CONVERSATIONS;
+    const conversations: Conversation[] = data ? JSON.parse(data) : [];
     const users = await this.getAllUsers();
 
     return conversations
       .filter((c) => c.participant_ids.includes(userId))
       .map((c) => {
         const otherUserId = c.participant_ids.find((id) => id !== userId);
-        const otherUser = users.find((u) => u.id === otherUserId) || SEED_USERS[1];
+        const otherUser = users.find((u) => u.id === otherUserId);
         return {
           ...c,
           other_user: otherUser,
@@ -894,13 +1347,13 @@ class DatabaseService {
 
     if (existing) {
       const users = await this.getAllUsers();
-      const otherUser = users.find((u) => u.id === otherUserId) || SEED_USERS[1];
+      const otherUser = users.find((u) => u.id === otherUserId);
       return { ...existing, other_user: otherUser };
     }
 
     const listing = await this.getListingById(listingId);
     const users = await this.getAllUsers();
-    const otherUser = users.find((u) => u.id === otherUserId) || SEED_USERS[1];
+    const otherUser = users.find((u) => u.id === otherUserId);
 
     const newConv: Conversation = {
       id: `conv-${Date.now()}`,
@@ -923,8 +1376,22 @@ class DatabaseService {
 
   async getMessages(conversationId: string): Promise<Message[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('messages')
+          .select('*')
+          .eq('conversation_id', conversationId)
+          .order('created_at', { ascending: true });
+        if (data) return data as Message[];
+      } catch (e) {
+        console.warn('Live Supabase getMessages fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.MESSAGES);
-    const messages: Message[] = data ? JSON.parse(data) : SEED_MESSAGES;
+    const messages: Message[] = data ? JSON.parse(data) : [];
     return messages
       .filter((m) => m.conversation_id === conversationId)
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
@@ -943,12 +1410,25 @@ class DatabaseService {
       created_at: new Date().toISOString(),
     };
 
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.from('messages').insert({
+          id: newMessage.id,
+          conversation_id: newMessage.conversation_id,
+          sender_id: newMessage.sender_id,
+          sender_name: newMessage.sender_name,
+          content: newMessage.content,
+        });
+      } catch (e) {
+        console.warn('Live Supabase sendMessage fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.MESSAGES);
     const messages: Message[] = data ? JSON.parse(data) : [];
     messages.push(newMessage);
     await safeStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(messages));
 
-    // Update conversation last message
     const convData = await safeStorage.getItem(STORAGE_KEYS.CONVERSATIONS);
     const conversations: Conversation[] = convData ? JSON.parse(convData) : [];
     const convIndex = conversations.findIndex((c) => c.id === conversationId);
@@ -967,14 +1447,39 @@ class DatabaseService {
 
   async getNotifications(userId: string): Promise<NotificationItem[]> {
     await this.init();
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        const { data } = await supabase
+          .from('notifications')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false });
+        if (data) return data as NotificationItem[];
+      } catch (e) {
+        console.warn('Live Supabase getNotifications fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-    const notifications: NotificationItem[] = data ? JSON.parse(data) : SEED_NOTIFICATIONS;
+    const notifications: NotificationItem[] = data ? JSON.parse(data) : [];
     return notifications
       .filter((n) => n.user_id === userId)
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
   async markNotificationRead(id: string): Promise<void> {
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('id', id);
+      } catch (e) {
+        console.warn('Live Supabase markNotificationRead fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
     const notifications: NotificationItem[] = data ? JSON.parse(data) : [];
     const index = notifications.findIndex((n) => n.id === id);
@@ -985,6 +1490,17 @@ class DatabaseService {
   }
 
   async markAllNotificationsRead(userId: string): Promise<void> {
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('user_id', userId);
+      } catch (e) {
+        console.warn('Live Supabase markAllNotificationsRead fallback:', e);
+      }
+    }
+
     const data = await safeStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
     const notifications: NotificationItem[] = data ? JSON.parse(data) : [];
     const updated = notifications.map((n) => (n.user_id === userId ? { ...n, is_read: true } : n));
@@ -998,6 +1514,14 @@ class DatabaseService {
       is_read: false,
       created_at: new Date().toISOString(),
     };
+
+    if (isLiveSupabaseConfigured) {
+      try {
+        await supabase.from('notifications').insert(newNotif);
+      } catch (e) {
+        console.warn('Live Supabase createNotification fallback:', e);
+      }
+    }
 
     const data = await safeStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
     const notifications: NotificationItem[] = data ? JSON.parse(data) : [];
@@ -1020,7 +1544,7 @@ class DatabaseService {
     totalRevenue: number;
   }> {
     const users = await this.getAllUsers();
-    const listings = await this.getListings();
+    const listings = await this.getListings({ limit: 10000 });
     const verifications = await this.getVerificationRequests();
     const reports = await this.getReports();
     const orders = await this.getOrders();
