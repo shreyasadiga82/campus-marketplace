@@ -1,0 +1,87 @@
+export const CAMPUS_MEETUP_LOCATIONS = [
+  { id: 'loc-1', name: 'Central Library Main Gates', landmark: 'Under the clock tower, well-lit & CCTV monitored' },
+  { id: 'loc-2', name: 'Student Activity Center (SAC) Plaza', landmark: 'Beside the outdoor coffee kiosk' },
+  { id: 'loc-3', name: 'Main Campus Cafeteria Food Court', landmark: 'Ground floor seating area near entrance' },
+  { id: 'loc-4', name: 'Engineering Block A Foyer', landmark: 'Security desk reception lobby' },
+  { id: 'loc-5', name: 'Campus Sports Complex Entrance', landmark: 'Beside badminton courts counter' },
+  { id: 'loc-6', name: 'Hostel Block 4 Circle', landmark: 'Visitor lobby & security booth' },
+  { id: 'loc-7', name: 'University Administrative Building Front', landmark: 'Flag post area' },
+];
+
+export const CAMPUS_COLLEGES = [
+  'IIT Delhi / Campus',
+  'BITS Pilani',
+  'Delhi Technological University (DTU)',
+  'NIT Karnataka, Surathkal',
+  'St. Stephen’s College',
+  'SRM Institute of Science & Tech',
+  'Vellore Institute of Technology (VIT)',
+  'State Central University',
+];
+
+export const CATEGORIES_DATA = [
+  {
+    id: 'cat-1',
+    name: 'Electronics',
+    slug: 'electronics',
+    icon: 'laptop',
+    description: 'Laptops, calculators, tablets, chargers, headphones & accessories',
+    display_order: 1,
+  },
+  {
+    id: 'cat-2',
+    name: 'Books & Notes',
+    slug: 'books',
+    icon: 'book',
+    description: 'Textbooks, exam guides, reference materials & handwritten notes',
+    display_order: 2,
+  },
+  {
+    id: 'cat-3',
+    name: 'Bicycles',
+    slug: 'bicycles',
+    icon: 'bicycle',
+    description: 'Campus cycles, gear bikes, locks, lights & repair pumps',
+    display_order: 3,
+  },
+  {
+    id: 'cat-4',
+    name: 'Hostel Essentials',
+    slug: 'hostel-essentials',
+    icon: 'home',
+    description: 'Mattresses, laundry baskets, electric kettles, study lamps & storage racks',
+    display_order: 4,
+  },
+  {
+    id: 'cat-5',
+    name: 'Furniture',
+    slug: 'furniture',
+    icon: 'archive',
+    description: 'Study tables, ergonomic chairs, bed tables & book racks',
+    display_order: 5,
+  },
+  {
+    id: 'cat-6',
+    name: 'Sports & Fitness',
+    slug: 'sports',
+    icon: 'activity',
+    description: 'Badminton rackets, cricket kits, dumbbells, footballs & gym gear',
+    display_order: 6,
+  },
+  {
+    id: 'cat-7',
+    name: 'Academic Materials',
+    slug: 'academic',
+    icon: 'file-text',
+    description: 'Drafters, lab coats, dissection boxes, medical aprons & drawing sheets',
+    display_order: 7,
+  },
+  {
+    id: 'cat-8',
+    name: 'Clothing & Bags',
+    slug: 'clothing',
+    icon: 'shopping-bag',
+    description: 'College hoodies, backpacks, formal blazers & winter jackets',
+    display_order: 8,
+  },
+];
