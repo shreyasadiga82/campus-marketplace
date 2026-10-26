@@ -166,8 +166,26 @@ Execute `supabase/migrations/20261026000000_campus_marketplace_schema.sql` insid
 
 ## 🖥️ Running the Application
 
+### ⚡ One-Click Windows PowerShell Launcher (`start.ps1`)
+We provide a dedicated PowerShell launcher script that performs environment checks, dependency validation, pre-flight health checks, and presents an interactive developer menu:
+
+```powershell
+# Interactive Developer Menu (Options 1-9)
+.\start.ps1
+
+# Direct Command-Line Flags
+.\start.ps1 -Mode web         # Direct Web launch
+.\start.ps1 -Mode dev         # Metro dev server (QR code)
+.\start.ps1 -Mode test        # Execute 32 automated tests
+.\start.ps1 -Mode typecheck   # Typecheck without server launch
+.\start.ps1 -ClearCache       # Flush Metro cache & restart
+```
+
+### Standard npm Scripts
+
 | Platform | Command | Description |
 |---|---|---|
+| **PowerShell Launcher** | `.\start.ps1` | Interactive menu with pre-flight diagnostics |
 | **Expo Dev Server** | `npx expo start` | Launches Metro bundler & interactive CLI |
 | **Web Browser** | `npm run web` | Opens application directly in default browser |
 | **Android Device/Emulator** | `npm run android` | Launches on Android emulator or connected device |
@@ -180,7 +198,7 @@ Execute `supabase/migrations/20261026000000_campus_marketplace_schema.sql` insid
 We maintain strict zero-error code quality across typing, linting, and diagnostics:
 
 ```bash
-# Run automated 10-workflow test suite (30 passing tests)
+# Run automated 10-workflow test suite (32 passing tests)
 npm test
 
 # Run TypeScript compiler checks
@@ -194,7 +212,7 @@ npx expo-doctor
 ```
 
 ### ✅ Diagnostic Results:
-- **Automated Tests**: 30 / 30 Passed
+- **Automated Tests**: 32 / 32 Passed
 - **TypeScript**: 0 Errors
 - **ESLint**: 0 Errors
 - **Expo Doctor**: 20 / 20 Checks Passed
